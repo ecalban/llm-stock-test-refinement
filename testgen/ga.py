@@ -28,6 +28,7 @@ from __future__ import annotations
 import random
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
+from operator import index
 
 Individual = list[float]
 
@@ -41,40 +42,50 @@ class Gene:
     integer: bool = False  # e.g. a window length must stay a whole number
 
     def clip(self, value: float) -> float:
-        """Bring `value` inside [lo, hi]; round it first when the gene is an integer.
+        if self.integer:
+            value = round(value)
 
-        Examples with Gene(0, 1): 1.7 -> 1, -0.2 -> 0, 0.4 -> 0.4
-        With Gene(1, 30, integer=True): 4.6 -> 5, 0.2 -> 1 (round, then clip)
-        Integer genes return an int, others a float.
-        """
-        # TODO(Yusuf)
-        raise NotImplementedError
+        if value < self.lo:
+            value = self.lo
+        elif value > self.hi:
+            value = self.hi
+
+        if self.integer:
+            return int(value)
+        return float(value)
+
 
 
 def tournament_select(
     population: Sequence[Individual], fitness: Sequence[float], k: int, rng: random.Random
 ) -> Individual:
-    """Pick k random positions (with replacement), return the individual with the
-    highest fitness among them. Ties: the first one drawn wins.
+    best_i = None
+    for _ in range(k):
+        ran_ind = rng.randrange(len(population))
 
-    Hint: rng.randrange(len(population)) gives a random index.
-    Return the individual itself (the same list object), not a copy.
-    """
-    # TODO(Yusuf)
-    raise NotImplementedError
+        if best_i is None or fitness[ran_ind] > fitness[best_i]:
+            best_i = ran_ind
+
+    return population[best_i]
 
 
 def uniform_crossover(
     a: Individual, b: Individual, rng: random.Random, p: float = 0.5
 ) -> tuple[Individual, Individual]:
-    """For every position draw r = rng.random(): if r < p, child 1 takes a's gene and
-    child 2 takes b's; otherwise the other way round. Return two NEW lists.
 
-    This is exactly the hand example from Eiben & Smith Fig. 4.3: one random number per
-    gene, the second child is the mirror image of the first.
-    """
-    # TODO(Yusuf)
-    raise NotImplementedError
+    c1 = []
+    c2 = []
+    for ga, gb in zip(a, b):
+        r = rng.random()
+        if r < p:
+            c1.append(ga)
+            c2.append(gb)
+        else:
+            c1.append(gb)
+            c2.append(ga)
+
+    return c1, c2
+
 
 
 def gaussian_mutate(
@@ -89,8 +100,15 @@ def gaussian_mutate(
     always pass the result through gene.clip(). The step size is relative to the gene's
     range, so a probability in [0, 1] and a window in [2, 60] are both moved sensibly.
     """
-    # TODO(Yusuf)
-    raise NotImplementedError
+    out = []
+    for v, gene in zip(individual, genes):
+        r = rng.random()
+        if r < rate:
+            noise = rng.gauss(0, sigma * (gene.hi - gene.lo))
+            v += noise
+
+        out.append(gene.clip(v))
+    return out
 
 
 def next_generation(
@@ -104,18 +122,28 @@ def next_generation(
     crossover_rate: float = 0.7,
     mutation_rate: float | None = None,
 ) -> list[Individual]:
-    """Build a new population of the same size.
+    if mutation_rate is None:
+        mutation_rate = 1 / len(genes)
 
-    1. Elitism: copy the `elite` best individuals unchanged (as new lists) to the front.
-    2. Until the population is full:
-         parents = tournament_select twice
-         with probability crossover_rate (rng.random() < crossover_rate) -> uniform_crossover,
-         otherwise the children are copies of the parents
-         mutate both children (mutation_rate defaults to 1 / number of genes)
-         add them (add only one if just one place is left)
-    """
-    # TODO(Yusuf)
-    raise NotImplementedError
+    new = []  # elitism
+    order = sorted(range(len(population)), key=lambda i: fitness[i], reverse=True)  # fix 1
+    for i in order[:elite]:
+        new.append(list(population[i]))  # fix 2: a copy, not the same list
+
+    while len(new) < len(population):  # fill the rest
+        pa = tournament_select(population, fitness, k, rng)
+        pb = tournament_select(population, fitness, k, rng)
+        if rng.random() < crossover_rate:
+            c1, c2 = uniform_crossover(pa, pb, rng)
+        else:
+            c1, c2 = list(pa), list(pb)  # fix 3
+        c1 = gaussian_mutate(c1, genes, rng, mutation_rate)  # fix 4
+        c2 = gaussian_mutate(c2, genes, rng, mutation_rate)  # fix 4
+        new.append(c1)
+        if len(new) < len(population):  # fix 5: room for one more?
+            new.append(c2)
+
+    return new
 
 
 @dataclass
