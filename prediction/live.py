@@ -1,0 +1,145 @@
+"""Intraday bars and provisional three-class signals for BIST stocks."""
+
+from datetime import datetime, time
+import json
+from pathlib import Path
+import threading
+from zoneinfo import ZoneInfo
+
+import numpy as np
+import pandas as pd
+
+from prediction.data import normalize_symbol, validate_prices
+from prediction.features import build_class_target, build_features
+from prediction.model import SignalModel
+
+TZ = ZoneInfo("Europe/Istanbul")
+_MODEL_CACHE = {}
+_MODEL_LOCK = threading.Lock()
+
+
+def market_is_open(now=None):
+    now = now or datetime.now(TZ)
+    local = now.astimezone(TZ)
+    return local.weekday() < 5 and time(10) <= local.time().replace(tzinfo=None) <= time(18, 10)
+
+
+def fetch_intraday(symbol, client):
+    """Fetch today's one-minute Yahoo bars and aggregate a partial daily bar."""
+    ticker = normalize_symbol(symbol)
+    url = f"https://query1.finance.yahoo.com/v8/finance/chart/{ticker}?range=1d&interval=1m"
+    response = client.get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=20)
+    response.raise_for_status()
+    chart = response.json()["chart"]
+    if chart.get("error") or not chart.get("result"):
+        raise ValueError(f"No Yahoo intraday data for {ticker}: {chart.get('error')}")
+    result = chart["result"][0]
+    if result["meta"].get("symbol", "").upper() != ticker:
+        raise ValueError("market-data symbol mismatch")
+    tz = ZoneInfo(result["meta"].get("exchangeTimezoneName", "Europe/Istanbul"))
+    today = datetime.now(tz).date()
+    quote = result["indicators"]["quote"][0]
+    bars = []
+    for index, stamp in enumerate(result.get("timestamp", [])):
+        moment = datetime.fromtimestamp(stamp, tz)
+        if moment.date() != today:
+            continue
+        values = [quote[name][index] for name in ("open", "high", "low", "close", "volume")]
+        if any(value is None or not np.isfinite(value) for value in values):
+            continue
+        bars.append((moment, *map(float, values)))
+    if not bars:
+        raise ValueError(f"No complete one-minute bars for {ticker} today")
+    return {
+        "symbol": ticker,
+        "date": today.isoformat(),
+        "open": bars[0][1],
+        "high": max(bar[2] for bar in bars),
+        "low": min(bar[3] for bar in bars),
+        "close": bars[-1][4],
+        "volume": int(sum(bar[5] for bar in bars)),
+        "as_of": bars[-1][0].isoformat(),
+        "market_open": market_is_open(),
+    }
+
+
+def daily_model(prices):
+    """Fit or return today's cached model using every known historical label."""
+    data = validate_prices(prices)
+    ticker = normalize_symbol(data.symbol.iloc[0]) if "symbol" in data else "UNKNOWN.IS"
+    today = datetime.now(TZ).date()
+    signature = (len(data), data.index[-1], float(data.close.iloc[-1]))
+    key = (ticker, today, signature)
+    with _MODEL_LOCK:
+        if key in _MODEL_CACHE:
+            return _MODEL_CACHE[key]
+    history = data.loc[data.index.date < today]
+    features = build_features(history)
+    labels = build_class_target(history)
+    valid = features.notna().all(axis=1) & labels.notna()
+    model = SignalModel().fit(features.loc[valid], labels.loc[valid])
+    with _MODEL_LOCK:
+        return _MODEL_CACHE.setdefault(key, model)
+
+
+def _latest_evaluation(symbol, runs_dir):
+    if not symbol:
+        return None, None
+    latest = None
+    for path in Path(runs_dir).glob("*.json"):
+        try:
+            report = json.loads(path.read_text(encoding="utf-8"))
+            if normalize_symbol(report.get("symbol", "")) != normalize_symbol(symbol):
+                continue
+            metrics = report.get("classification_metrics") or {}
+            if "accuracy" not in metrics or "majority_accuracy" not in metrics:
+                continue
+            stamp = report.get("computed_at") or report.get("created_at")
+            stamp = pd.Timestamp(stamp).timestamp() if stamp else path.stat().st_mtime
+            if latest is None or stamp > latest[0]:
+                latest = (stamp, metrics)
+        except (OSError, ValueError, TypeError, AttributeError, json.JSONDecodeError):
+            continue
+    if latest is None:
+        return None, None
+    return latest[1].get("accuracy"), latest[1].get("majority_accuracy")
+
+
+def provisional_signal(prices, bar, model, *, runs_dir=Path("data/runs")):
+    """Predict today's class and include the latest saved evaluation metrics."""
+    data = validate_prices(prices)
+    stamp = pd.Timestamp(bar["as_of"])
+    local_stamp = stamp.tz_convert(TZ) if stamp.tzinfo else stamp.tz_localize(TZ)
+    day = pd.Timestamp(local_stamp.date())
+    symbol = bar.get("symbol") or (data.symbol.iloc[0] if "symbol" in data else "")
+    row = {name: bar[name] for name in ("open", "high", "low", "close", "volume")}
+    row["adj_close"] = bar.get("adj_close", bar["close"])
+    if "symbol" in data:
+        row["symbol"] = data.symbol.iloc[0]
+    daily_row = pd.DataFrame([row], index=pd.DatetimeIndex([day], name=data.index.name or "date"))
+    if day in data.index:
+        data.loc[day, daily_row.columns] = daily_row.iloc[0]
+    else:
+        data = pd.concat([data, daily_row]).sort_index()
+    previous = validate_prices(prices).loc[lambda frame: frame.index < day]
+    if previous.empty:
+        raise ValueError("a previous close is required for the daily change")
+    features = build_features(data)
+    if day not in features.index or features.loc[day].isna().any():
+        raise ValueError("not enough history to calculate today's features")
+    probabilities = model.predict_proba(features.loc[[day]]).iloc[0]
+    action = probabilities[["hold", "buy", "sell"]].idxmax()
+    accuracy, majority = _latest_evaluation(symbol, runs_dir)
+    return {
+        "symbol": normalize_symbol(symbol) if symbol else None,
+        "as_of": local_stamp.isoformat(),
+        "last_price": float(bar["close"]),
+        "change_pct": float(bar["close"] / previous.close.iloc[-1] - 1),
+        "action": str(action),
+        "prob_buy": float(probabilities["buy"]),
+        "prob_hold": float(probabilities["hold"]),
+        "prob_sell": float(probabilities["sell"]),
+        "provisional": bool(bar["market_open"]),
+        "model_accuracy": accuracy,
+        "majority_accuracy": majority,
+    }
