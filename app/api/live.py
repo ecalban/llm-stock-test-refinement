@@ -14,12 +14,21 @@ from fastapi import APIRouter, HTTPException
 import pandas as pd
 
 from app.config import get_settings
+from app.startup import bootstrap_data, refresh_evaluation_reports
 from prediction.data import load_prices, normalize_symbol, validate_prices
 from prediction.live import daily_model, fetch_intraday, market_is_open, provisional_signal
 
 
 @asynccontextmanager
 async def _live_lifespan(_app):
+    settings = get_settings()
+    if settings.bootstrap_market_data:
+        try:
+            await asyncio.to_thread(
+                bootstrap_data, Path(settings.market_data_dir), Path(settings.prediction_runs_dir)
+            )
+        except Exception:
+            _logger.exception("Startup market-data bootstrap failed")
     task = asyncio.create_task(_scheduler())
     try:
         yield
@@ -83,11 +92,14 @@ def _download_daily_prices():
     from scripts.download_prices import download_prices
 
     settings = get_settings()
-    for symbol in SYMBOLS:
+    data_symbols = (*SYMBOLS, "XU100")
+    for symbol in data_symbols:
         try:
             download_prices(symbol, output_dir=Path(settings.market_data_dir))
         except Exception:
             _logger.exception("Daily price download failed for %s", symbol)
+        if symbol not in SYMBOLS:
+            continue
         try:
             with httpx.Client() as client:
                 bar = fetch_intraday(symbol, client)
@@ -106,6 +118,9 @@ def _download_daily_prices():
             _logger.exception("Final daily bar update failed for %s", symbol)
     with _CACHE_LOCK:
         _CACHE.clear()
+    refresh_evaluation_reports(
+        Path(settings.market_data_dir), Path(settings.prediction_runs_dir)
+    )
 
 
 async def _scheduler():

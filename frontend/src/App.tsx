@@ -10,7 +10,7 @@ const menu = [
   { id: 'analiz', label: 'Hisse Analizi', description: 'Makine öğrenmesi destekli teknik analiz', icon: 'chart' },
   { id: 'live', label: 'Canlı Sinyaller', description: 'Gün içi fiyatlardan geçici ve kesin sinyaller', icon: 'activity' },
   { id: 'backtest', label: 'Backtest Sonuçları', description: 'Strateji performansını geçmiş verilerle ölçün', icon: 'history' },
-  { id: 'test', label: 'LLM Test Merkezi', description: 'Finansal Python kodu için test üretimi ve mutasyon deneyleri', icon: 'flask' },
+  { id: 'test', label: 'LLM Test Merkezi', description: 'Kayıtlı test üretimi ve mutasyon sonuçlarını inceleyin', icon: 'flask' },
   { id: 'modeller', label: 'Model Karşılaştırmaları', description: 'LLM ve geri bildirim yöntemlerini karşılaştırın', icon: 'compare' },
 ] as const
 type Screen = typeof menu[number]['id']

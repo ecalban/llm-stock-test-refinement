@@ -46,24 +46,29 @@ files and do not require PostgreSQL. They require downloaded CSVs for market
 analysis; skip the download command when these files are already present.
 
 The dashboard, price and indicator charts, probability cards, strategy curves
-and CSV downloads use real API responses. With **Repo referans testleri**, Test
-Center runs the existing tests against actual mutmut variants without an LLM.
-See [experiment details](testgen/README.md) for model setup, feedback and scoring.
+and CSV downloads use real API responses. The LLM Test Center reads the saved
+files in `results/` and is read-only in the hosted app.
 
 ### With Docker
 
 ```bash
-cp .env.example .env
-docker compose up -d --build
-docker compose exec api python -m scripts.init_db
-curl localhost:8000/health/db   # {"status":"ok"}
+docker build -t bist-ai-lab .
+docker run --rm -p 8000:8000 \
+  -e MARKET_DATA_DIR=/var/data \
+  -e PREDICTION_RUNS_DIR=/var/data/runs \
+  -v "$PWD/data:/var/data" \
+  bist-ai-lab
 ```
 
-API docs: http://localhost:8000/docs
+The container serves both the built frontend and API. Open http://localhost:8000
+or http://localhost:8000/docs. For the public HTTPS deployment, use the
+instructions below.
 
 ### Without Docker
 
-Requires Python 3.11+ and a running PostgreSQL.
+Requires Python 3.11+. Prediction and live-signal APIs use CSV files and do not
+need PostgreSQL. The database health endpoint is available for local setups
+that configure a database.
 
 ```bash
 python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
@@ -124,3 +129,48 @@ conventions, execution timing, leakage controls and API usage.
 - `main` is protected by habit: work on a branch (`feature/...`, `fix/...`) and open a pull request.
 - The other person reviews before merge; CI must be green.
 - Never commit `.env` or downloaded market data (`data/` is ignored).
+
+## Canlı site
+
+The public deployment uses one Oracle Cloud Always Free VM, Docker Compose and
+Caddy. Choose only Always Free eligible resources; do not upgrade the tenancy
+or create paid resources. The API container runs one Uvicorn worker; Compose
+keeps one container running. Caddy terminates HTTPS and proxies the site and
+`/api` to FastAPI. Market CSVs and prediction reports share a persistent Docker
+volume.
+
+### Public URL
+
+The URL is `https://<public-ip-with-hyphens>.sslip.io`, for example a hostname
+formed from the VM's public IPv4 address. `sslip.io` resolves that hostname to
+the embedded address; Caddy requests and renews the HTTPS certificate
+automatically. A custom domain can replace this address later.
+
+### Deploy steps
+
+1. Create an Always Free eligible OCI Ampere A1 VM in the tenancy's home region.
+2. Allow inbound TCP 80 and 443 in the OCI network rules; restrict SSH (TCP 22)
+   to the administrator's address.
+3. Install Docker Engine and its Compose plugin, then clone this repository and
+   check out the `feature/deploy` branch.
+4. Create a server-side `.env` containing `SITE_ADDRESS=<hostname from the VM IP>`.
+5. Start the services with `docker compose up -d --build`. Caddy exposes ports
+   80/443; FastAPI stays on the private Compose network.
+6. Verify `https://${SITE_ADDRESS}/health`, then inspect
+   `https://${SITE_ADDRESS}/api/live/signals` and the browser's **Canlı Sinyaller** page.
+7. Add an HTTP(S) monitor in UptimeRobot Free for `/health` with a 5-minute interval.
+
+Compose sets these application values:
+
+```text
+MARKET_DATA_DIR=/var/data
+PREDICTION_RUNS_DIR=/var/data/runs
+BOOTSTRAP_MARKET_DATA=true
+```
+
+The `market_data` volume persists both paths. On startup, missing or older-than-
+24-hour price files are downloaded for THYAO, ASELS, TUPRS, BIMAS, AKBNK and
+XU100. The service then saves walk-forward analysis reports for available stock
+files through `PredictionService`. Network and per-symbol evaluation errors are
+logged and do not stop the API from starting. The daily post-close task refreshes
+the files and reports. No PostgreSQL service or `LLM_API_KEY` is configured.
