@@ -85,11 +85,11 @@ def fetch_intraday(symbol, client):
     }
 
 
-def daily_model(prices):
-    """Fit or return today's cached model using every known historical label."""
+def daily_model(prices, *, as_of=None):
+    """Fit or return a model cached for the live or requested historical day."""
     data = validate_prices(prices)
     ticker = normalize_symbol(data.symbol.iloc[0]) if "symbol" in data else "UNKNOWN.IS"
-    today = datetime.now(TZ).date()
+    today = pd.Timestamp(as_of).date() if as_of is not None else datetime.now(TZ).date()
     signature = (len(data), data.index[-1], float(data.close.iloc[-1]))
     key = (ticker, today, signature)
     with _MODEL_LOCK:
@@ -102,6 +102,81 @@ def daily_model(prices):
     model = SignalModel().fit(features.loc[valid], labels.loc[valid])
     with _MODEL_LOCK:
         return _MODEL_CACHE.setdefault(key, model)
+
+
+def fetch_intraday_day(symbol, client, session_date):
+    """Fetch one-minute bars for a historical day within Yahoo's recent-data window."""
+    ticker = normalize_symbol(symbol)
+    requested = pd.Timestamp(session_date).date()
+    url = f"https://query1.finance.yahoo.com/v8/finance/chart/{ticker}?range=7d&interval=1m"
+    response = client.get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=20)
+    response.raise_for_status()
+    chart = response.json()["chart"]
+    if chart.get("error") or not chart.get("result"):
+        raise ValueError(f"No Yahoo intraday history for {ticker}: {chart.get('error')}")
+    result = chart["result"][0]
+    if result["meta"].get("symbol", "").upper() != ticker:
+        raise ValueError("market-data symbol mismatch")
+    tz = ZoneInfo(result["meta"].get("exchangeTimezoneName", "Europe/Istanbul"))
+    quote = result["indicators"]["quote"][0]
+    bars = []
+    for index, stamp in enumerate(result.get("timestamp", [])):
+        moment = datetime.fromtimestamp(stamp, tz)
+        if moment.date() != requested:
+            continue
+        if any(index >= len(quote.get(name, [])) for name in ("open", "high", "low", "close", "volume")):
+            continue
+        values = [quote[name][index] for name in ("open", "high", "low", "close", "volume")]
+        if any(value is None or not np.isfinite(value) for value in values):
+            continue
+        bars.append({
+            "symbol": ticker,
+            "date": requested.isoformat(),
+            "open": float(values[0]),
+            "high": float(values[1]),
+            "low": float(values[2]),
+            "close": float(values[3]),
+            "volume": int(values[4]),
+            "as_of": moment.isoformat(),
+            "market_open": True,
+        })
+    if not bars:
+        raise ValueError(f"No Yahoo one-minute bars for {ticker} on {requested.isoformat()}")
+    return bars
+
+
+def replay_session(prices, session_date, minute_bars, *, runs_dir=Path("data/runs")):
+    """Recompute one provisional signal per minute using only prior daily history."""
+    data = validate_prices(prices)
+    day = pd.Timestamp(session_date).normalize()
+    history = data.loc[data.index < day]
+    if history.empty:
+        raise ValueError("daily history before replay date is required")
+    if not minute_bars:
+        raise ValueError("minute bars are required for replay")
+    model = daily_model(history, as_of=day)
+    ordered = sorted(minute_bars, key=lambda bar: pd.Timestamp(bar["as_of"]))
+    first = ordered[0]["open"]
+    high = low = None
+    volume = 0
+    output = []
+    for minute in ordered:
+        high = float(minute["high"]) if high is None else max(high, float(minute["high"]))
+        low = float(minute["low"]) if low is None else min(low, float(minute["low"]))
+        volume += int(minute["volume"])
+        partial = {
+            "symbol": minute.get("symbol") or (history.symbol.iloc[0] if "symbol" in history else ""),
+            "date": day.date().isoformat(),
+            "open": float(first),
+            "high": high,
+            "low": low,
+            "close": float(minute["close"]),
+            "volume": volume,
+            "as_of": minute["as_of"],
+            "market_open": True,
+        }
+        output.append(provisional_signal(history, partial, model, runs_dir=runs_dir))
+    return output
 
 
 def _latest_evaluation(symbol, runs_dir):
