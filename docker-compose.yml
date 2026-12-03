@@ -1,33 +1,41 @@
 services:
-  db:
-    image: postgres:16
-    environment:
-      POSTGRES_USER: stock
-      POSTGRES_PASSWORD: stock
-      POSTGRES_DB: stock
-    ports:
-      - "5432:5432"
-    volumes:
-      - pgdata:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U stock"]
-      interval: 5s
-      retries: 10
-
   api:
     build: .
-    volumes:
-      - ./data:/app/data
-    env_file:
-      - path: .env
-        required: false
+    restart: unless-stopped
+    init: true
     environment:
-      DATABASE_URL: postgresql+psycopg://stock:stock@db:5432/stock
-    ports:
-      - "8000:8000"
+      MARKET_DATA_DIR: /var/data
+      PREDICTION_RUNS_DIR: /var/data/runs
+      BOOTSTRAP_MARKET_DATA: "true"
+    volumes:
+      - market_data:/var/data
+    expose:
+      - "8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 5m
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
     depends_on:
-      db:
+      api:
         condition: service_healthy
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:?Set SITE_ADDRESS in the server .env file}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
 
 volumes:
-  pgdata:
+  market_data:
+  caddy_data:
+  caddy_config:
