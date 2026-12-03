@@ -2,11 +2,13 @@ import { useEffect, useState } from 'react'
 import { dateLabel, useResource, type Capabilities, type Stock } from './api'
 import { AnalysisScreen, BacktestScreen, PanelScreen } from './MarketScreens'
 import { ComparisonScreen, TestCenter } from './Experiments'
+import { LiveSignals } from './LiveSignals'
 import { Icon, Notice } from './ui'
 
 const menu = [
   { id: 'panel', label: 'Ana Panel', description: 'Piyasa ve deney süreçlerine genel bakış', icon: 'grid' },
   { id: 'analiz', label: 'Hisse Analizi', description: 'Makine öğrenmesi destekli teknik analiz', icon: 'chart' },
+  { id: 'live', label: 'Canlı Sinyaller', description: 'Gün içi fiyatlardan geçici ve kesin sinyaller', icon: 'activity' },
   { id: 'backtest', label: 'Backtest Sonuçları', description: 'Strateji performansını geçmiş verilerle ölçün', icon: 'history' },
   { id: 'test', label: 'LLM Test Merkezi', description: 'Finansal Python kodu için test üretimi ve mutasyon deneyleri', icon: 'flask' },
   { id: 'modeller', label: 'Model Karşılaştırmaları', description: 'LLM ve geri bildirim yöntemlerini karşılaştırın', icon: 'compare' },
@@ -64,6 +66,7 @@ export default function App() {
         {connectionError && <Notice error message={connectionError}/>}
         {screen === 'panel' && <PanelScreen navigate={navigate} stocks={stocks} refresh={refresh}/>}
         {screen === 'analiz' && <AnalysisScreen stocks={stocks} caps={caps.data} notify={setNotification} onSaved={() => setRefresh(v => v + 1)}/>}
+        {screen === 'live' && <LiveSignals/>}
         {screen === 'backtest' && <BacktestScreen stocks={stocks} hasIndex={!!index} caps={caps.data} notify={setNotification}/>}
         {screen === 'test' && <TestCenter/>}
         {screen === 'modeller' && <ComparisonScreen/>}
