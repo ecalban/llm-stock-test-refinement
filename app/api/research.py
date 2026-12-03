@@ -19,4 +19,8 @@ def _read_csv(name: str) -> list[dict[str, str]]:
 
 @router.get("/results")
 def saved_results() -> dict[str, list[dict[str, str]]]:
-    return {"summary": _read_csv("summary.csv"), "experiments": _read_csv("experiments.csv")}
+    return {
+        "summary": _read_csv("summary.csv"),
+        "experiments": _read_csv("experiments.csv"),
+        "ga": _read_csv("ga.csv"),
+    }
