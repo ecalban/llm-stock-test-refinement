@@ -1,6 +1,6 @@
 """Intraday bars and provisional three-class signals for BIST stocks."""
 
-from datetime import datetime, time
+from datetime import date, datetime, time, timedelta
 import json
 from pathlib import Path
 import threading
@@ -14,14 +14,36 @@ from prediction.features import build_class_target, build_features
 from prediction.model import SignalModel
 
 TZ = ZoneInfo("Europe/Istanbul")
+SESSION_OPEN = time(10)
+SESSION_CLOSE = time(18, 10)
+# BIST lists 2026 closures through October; the official 2027 holiday list has
+# New Year's Day on January 1. See Borsa Istanbul and DHMI public calendars.
+BIST_HOLIDAYS = frozenset({date(2027, 1, 1)})
 _MODEL_CACHE = {}
 _MODEL_LOCK = threading.Lock()
 
 
+def is_trading_day(day):
+    """Return whether a date is a regular BIST trading day in the supported calendar."""
+    return day.weekday() < 5 and day not in BIST_HOLIDAYS
+
+
 def market_is_open(now=None):
     now = now or datetime.now(TZ)
-    local = now.astimezone(TZ)
-    return local.weekday() < 5 and time(10) <= local.time().replace(tzinfo=None) <= time(18, 10)
+    local = now.replace(tzinfo=TZ) if now.tzinfo is None else now.astimezone(TZ)
+    return is_trading_day(local.date()) and SESSION_OPEN <= local.time().replace(tzinfo=None) <= SESSION_CLOSE
+
+
+def next_market_open(now=None):
+    """Return the next regular session opening in Europe/Istanbul time."""
+    now = now or datetime.now(TZ)
+    local = now.replace(tzinfo=TZ) if now.tzinfo is None else now.astimezone(TZ)
+    day = local.date()
+    if local.time().replace(tzinfo=None) >= SESSION_OPEN:
+        day += timedelta(days=1)
+    while not is_trading_day(day):
+        day += timedelta(days=1)
+    return datetime.combine(day, SESSION_OPEN, TZ)
 
 
 def fetch_intraday(symbol, client):
