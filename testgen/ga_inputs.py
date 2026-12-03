@@ -31,7 +31,9 @@ from dataclasses import dataclass, field
 from types import ModuleType
 from typing import Any
 
+from joblib.testing import raises
 from mutmut import Context, list_mutations, mutate
+from sklearn.utils.multiclass import type_of_target
 
 from testgen.ga import Gene, Individual, evolve
 
@@ -163,20 +165,16 @@ class SuiteResult:
         return len(self.killed) / self.total if self.total else 0.0
 
 
-# --- TODO(Yusuf) --------------------------------------------------------------------
-
-
 def literal_constants(source: str) -> list[float]:
-    """Every int/float literal in the source, unique and sorted ascending.
-
-    Used to seed the first population: boundary values such as 0.55 are usually
-    written in the code, and the GA alone rarely hits them exactly (a flat fitness
-    landscape around a boundary gives it no direction).
-    - walk the tree (ast.walk) and take ast.Constant nodes whose value is int or float
-    - bool is a subclass of int in Python: leave True/False out
-    - strings, None etc. are ignored
-    """
-    raise NotImplementedError  # TODO(Yusuf)
+    values = set()                      # unique values
+    for node in ast.walk(ast.parse(source)):
+        if (
+            isinstance(node, ast.Constant)            # a literal in the code
+            and isinstance(node.value, (int, float))  # a number...
+            and not isinstance(node.value, bool)      # ...but not True/False
+        ):
+            values.add(node.value)
+    return sorted(values)               # new ascending list                      # sorted, as a list
 
 
 def outcome(fn: Callable, kwargs: dict[str, Any]) -> Outcome:
@@ -185,26 +183,28 @@ def outcome(fn: Callable, kwargs: dict[str, Any]) -> Outcome:
     - it returns  -> ("ok", plain(result))
     - it raises   -> ("raise", type(error).__name__)   (catch Exception, not BaseException)
     """
-    raise NotImplementedError  # TODO(Yusuf)
+    try:
+        result = fn(**kwargs)
+        return ("ok", plain(result))
+    except Exception as error:
+        return ('raise', type(error).__name__)
 
 
-def kills(original: Callable, mutants: dict[int, Callable], kwargs: dict[str, Any]) -> set[int]:
-    """Indexes of the mutants whose outcome differs from the original's outcome
-    for the same kwargs. Compute the original's outcome only once."""
-    raise NotImplementedError  # TODO(Yusuf)
+def kills(original, mutants, kwargs):
+    expected = outcome(original, kwargs)            # the original's outcome, computed ONCE
+    killed = set()
+    for index, value in mutants.items():
+        if outcome(value, kwargs) != expected:
+            killed.add(index)
+    return killed
 
 
-def make_fitness(
-    original: Callable,
-    mutants: dict[int, Callable],
-    decode: Callable[[Individual], dict[str, Any]],
-    already_killed: set[int],
-) -> Callable[[Individual], float]:
-    """Return a fitness function for evolve():
-    fitness(individual) = number of mutants it kills that are NOT in already_killed.
-    (The returned value is a float.)"""
-    raise NotImplementedError  # TODO(Yusuf)
-
+def make_fitness(original, mutants, decode, already_killed):
+    def fitness(individual):
+        kwargs = decode(individual)
+        new = kills(original,mutants,kwargs) - already_killed
+        return float(len(new))
+    return fitness
 
 def search_suite(
     original: Callable,
@@ -218,42 +218,46 @@ def search_suite(
     already_killed: set[int] | None = None,
     **operators,
 ) -> SuiteResult:
-    """Greedy: one GA run per test.
-
     result = SuiteResult(killed=set(already_killed or ()), total=len(mutants))
-    repeat at most max_tests times:
-        1. fitness = make_fitness(original, mutants, target.decode, result.killed)
-        2. run = evolve(fitness, initial, target.genes, generations=generations,
-                        rng=rng, target=<number of mutants still alive>, **operators)
-           result.evaluations += run.evaluations
-        3. if run.best_fitness == 0: stop (no input kills anything new)
-        4. kwargs = target.decode(run.best); new = kills(...) - result.killed
-           append Found(kwargs, outcome(original, kwargs), frozenset(new)); add new to result.killed
-        5. if every mutant is killed: stop
-    Keep the SAME `rng` for every run, so the whole search repeats with one seed.
-    """
-    raise NotImplementedError  # TODO(Yusuf)
+    for _ in range(max_tests):
+        # 1. fitness that ignores what is already killed
+        fitness = make_fitness(original, mutants, target.decode, result.killed)
+        # 2. run the GA; stop early if it kills everything still alive
+        run = evolve(fitness, initial, target.genes, generations=generations,
+                     rng=rng, target= result.total - len(result.killed) , **operators)
+        result.evaluations += run.evaluations
+        # 3. nothing new can be killed -> stop
+        if run.best_fitness == 0:
+            break
+        # 4. keep the best input as a test
+        kwargs = target.decode(run.best)
+        new = kills(original, mutants, kwargs) - result.killed
 
+        result.found.append(Found(kwargs, outcome(original, kwargs), frozenset(new)))
+        result.killed |= new
+        # 5. everything killed -> stop
+        if len(result.killed) == result.total:
+            break
+    return result
 
 def render_test(found: Sequence[Found], target: Target) -> str:
-    """A pytest file with one test per Found, named test_ga_1, test_ga_2, ...
-
-    File header:
-        import math
-        import pandas as pd
-        import pytest
-        from <target.module_import> import <target.func_name>
-        <the source of plain(), use inspect.getsource(plain)>
-
-    With call = f"{target.func_name}({render_args(f.kwargs, target.series_args)})":
-    ("ok", value):     def test_ga_1():
-                           assert plain(<call>) == <value!r>
-    ("raise", "ValueError"):
-                       def test_ga_2():
-                           with pytest.raises(ValueError):
-                               <call>
-
-    The result must be valid Python (ast.parse) and, run with pytest against the
-    original code, every test must pass.
-    """
-    raise NotImplementedError  # TODO(Yusuf)
+    lines = [
+        "import math",
+        "import pandas as pd",
+        "import pytest",
+        f"from {target.module_import} import {target.func_name}",
+        "",
+        "",
+        inspect.getsource(plain),
+    ]
+    for number, f in enumerate(found, start=1):
+        call = f"{target.func_name}({render_args(f.kwargs, target.series_args)})"
+        kind, value = f.expected
+        lines.append("")
+        lines.append(f"def test_ga_{number}():")
+        if kind == "ok":
+            lines.append(f"    assert plain({call}) == {value!r}")
+        else:
+            lines.append(f"    with pytest.raises({value}):")
+            lines.append(f"        {call}")
+    return "\n".join(lines) + "\n"
