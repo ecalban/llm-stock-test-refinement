@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api, dateLabel, errorText, money, percent, signalLabels, signalTone, ticker, type Signal } from './api'
-import { Card, CardHead, Icon, Notice, Pill } from './ui'
+import { LiveReplay } from './LiveReplay'
+import { Button, Card, CardHead, Icon, Notice, Pill } from './ui'
 
 interface LiveSignal {
   symbol: string
@@ -38,6 +39,7 @@ export function LiveSignals() {
   const [error, setError] = useState('')
   const [updated, setUpdated] = useState<string | null>(null)
   const [status, setStatus] = useState<LiveStatus | null>(null)
+  const [replaying, setReplaying] = useState(false)
 
   useEffect(() => {
     let active = true
@@ -76,10 +78,13 @@ export function LiveSignals() {
       .live-page { padding-bottom: 64px; }
       @media (max-width: 800px) { .live-disclaimer { left: 0; } }
     `}</style>
-    <div className="live-page">
+    {replaying ? <LiveReplay onExit={() => setReplaying(false)} /> : <div className="live-page">
       <Card>
         <CardHead title="Canlı piyasa sinyalleri" sub="Gün içi son fiyat ve üç sınıflı model olasılıkları"
-          action={<span className="header-date"><span>Son yenileme</span><b>{clock(updated)}</b></span>}/>
+          action={<div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+            <span className="header-date"><span>Son yenileme</span><b>{clock(updated)}</b></span>
+            <Button variant="secondary" icon="history" onClick={() => setReplaying(true)}>Seansı yeniden oynat</Button>
+          </div>}/>
         {error && <Notice error message={error}/>}
         <div className="live-status-banner" role="status">
           {status ? status.market_open
@@ -122,7 +127,7 @@ export function LiveSignals() {
           <Icon name="clock" size={13}/> Sayfa açıkken 60 saniyede bir yenilenir.
         </div>
       </Card>
-    </div>
+    </div>}
     <aside className="live-disclaimer" role="note">
       Yatırım tavsiyesi değildir. Veriler gecikmeli olabilir; sinyal gün içinde geçicidir, kapanışta kesinleşir.
     </aside>

@@ -6,7 +6,7 @@ from fastapi import FastAPI
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.staticfiles import StaticFiles
 
-from app.api import health, live, prediction, research
+from app.api import health, live, prediction, replay, research
 from app.config import get_settings
 
 
@@ -31,6 +31,7 @@ def create_app(static_dir: Path | None = None) -> FastAPI:
     application.include_router(prediction.router)
     application.include_router(research.router)
     application.include_router(live.router)
+    application.include_router(replay.router)
     frontend_dir = Path(static_dir) if static_dir is not None else Path("frontend/dist")
     if frontend_dir.is_dir():
         application.mount("/", SPAStaticFiles(directory=frontend_dir, html=True), name="frontend")
