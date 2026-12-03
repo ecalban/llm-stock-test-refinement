@@ -151,8 +151,8 @@ automatically. A custom domain can replace this address later.
 1. Create an Always Free eligible OCI Ampere A1 VM in the tenancy's home region.
 2. Allow inbound TCP 80 and 443 in the OCI network rules; restrict SSH (TCP 22)
    to the administrator's address.
-3. Install Docker Engine and its Compose plugin, then clone this repository and
-   check out the `feature/deploy` branch.
+3. Install Docker Engine and its Compose plugin, then clone this repository's
+   `main` branch.
 4. Create a server-side `.env` containing `SITE_ADDRESS=<hostname from the VM IP>`.
 5. Start the services with `docker compose up -d --build`. Caddy exposes ports
    80/443; FastAPI stays on the private Compose network.
