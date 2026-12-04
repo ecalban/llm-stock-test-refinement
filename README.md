@@ -49,6 +49,24 @@ The dashboard, price and indicator charts, probability cards, strategy curves
 and CSV downloads use real API responses. The LLM Test Center reads the saved
 files in `results/` and is read-only in the hosted app.
 
+### Yerel demo (Windows/PowerShell)
+
+Proje kök klasöründe tek komutla API'yi ve derlenmiş arayüzü başlatın:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\start_demo.ps1
+```
+
+Betik `.venv` oluşturur, gerekli çalışma paketleri yoksa `requirements-app.txt`
+dosyasından kurar, frontend'i derler ve FastAPI'yi tek süreç olarak çalıştırır.
+İlk çalıştırmada eksik veya eski günlük fiyatlar Yahoo Finance'tan indirilebilir;
+bu nedenle internet bağlantısı gerekir. Siteyi
+[http://127.0.0.1:8000/#live](http://127.0.0.1:8000/#live), API dokümanlarını
+[http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs) adresinden açın.
+Durdurmak için PowerShell penceresinde `Ctrl+C` kullanın. Oracle, PostgreSQL,
+LLM anahtarı veya ödeme bilgisi gerekmez. Yahoo'nun Borsa İstanbul verileri
+gecikmeli olabilir.
+
 ### With Docker
 
 ```bash
