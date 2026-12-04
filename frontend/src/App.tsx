@@ -3,7 +3,7 @@ import { dateLabel, useResource, type Capabilities, type Stock } from './api'
 import { AnalysisScreen, BacktestScreen, PanelScreen } from './MarketScreens'
 import { ComparisonScreen, TestCenter } from './Experiments'
 import { LiveSignals } from './LiveSignals'
-import { PaperPortfolio } from './PaperPortfolio'
+import { PaperAccount } from './PaperAccount'
 import { Icon, Notice } from './ui'
 
 const menu = [
@@ -70,7 +70,7 @@ export default function App() {
         {screen === 'analiz' && <AnalysisScreen stocks={stocks} caps={caps.data} notify={setNotification} onSaved={() => setRefresh(v => v + 1)}/>}
         {screen === 'live' && <LiveSignals/>}
         {screen === 'backtest' && <BacktestScreen stocks={stocks} hasIndex={!!index} caps={caps.data} notify={setNotification}/>}
-        {screen === 'paper' && <PaperPortfolio/>}
+        {screen === 'paper' && <PaperAccount/>}
         {screen === 'test' && <TestCenter/>}
         {screen === 'modeller' && <ComparisonScreen/>}
       </div>
