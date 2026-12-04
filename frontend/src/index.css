@@ -317,3 +317,9 @@ body.modal-open { overflow: hidden; }
   .paper-events-grid { grid-template-columns: 1fr 1fr; }
   .paper-chart-summary { gap: 8px 13px; }
 }
+
+.paper-auth { max-width: 32rem; }
+.paper-auth-form { display: grid; gap: 1rem; margin-top: 1rem; }
+.paper-auth-actions, .paper-account-bar { display: flex; align-items: center; gap: .75rem; flex-wrap: wrap; }
+.paper-account-bar { justify-content: space-between; }
+.paper-account-bar span { overflow-wrap: anywhere; min-width: 0; }

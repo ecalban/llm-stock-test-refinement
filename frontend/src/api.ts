@@ -84,12 +84,21 @@ export interface Comparison {
   generated: number; valid: number; tokens: number; duration_seconds: number
 }
 
+export class ApiError extends Error {
+  readonly status: number
+
+  constructor(status: number, message: string) {
+    super(message)
+    this.status = status
+  }
+}
+
 export async function api<T>(path: string, options?: RequestInit): Promise<T> {
   const response = await fetch('/api' + path, options)
   if (!response.ok) {
     const error = await response.json().catch(() => null)
     const detail = error?.detail
-    throw new Error(typeof detail === 'string' ? detail :
+    throw new ApiError(response.status, typeof detail === 'string' ? detail :
       Array.isArray(detail) ? detail.map(item => item.msg).join(' · ') : `Sunucu yanıtı: ${response.status}`)
   }
   return response.json() as Promise<T>

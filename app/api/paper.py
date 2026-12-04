@@ -1,13 +1,14 @@
 """BIST 30 market-model comparison and local virtual portfolio endpoints."""
 
-import os
 from datetime import date
 from pathlib import Path
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from app.api.paper_auth import get_accounts, require_csrf, require_user
+from app.paper_accounts import Accounts
 from app.config import get_settings
 from app.market_data import MarketDataUnavailable
 from app.market_models import MODEL_CATALOG
@@ -41,8 +42,7 @@ class SimulationRequest(BaseModel):
 
 def get_paper_service() -> PaperPortfolioService:
     settings = get_settings()
-    path = Path(os.environ.get("APP_DB_PATH", "data/app.db"))
-    return PaperPortfolioService(Path(settings.market_data_dir), path)
+    return PaperPortfolioService(Path(settings.market_data_dir))
 
 
 def _call(function, *args, **kwargs):
@@ -66,7 +66,7 @@ def stocks(service: PaperPortfolioService = Depends(get_paper_service)):
     return service.stocks()
 
 
-@router.post("/stocks/{symbol}/prepare")
+@router.post("/stocks/{symbol}/prepare", dependencies=[Depends(require_user), Depends(require_csrf)])
 def prepare_stock(symbol: str, service: PaperPortfolioService = Depends(get_paper_service)):
     return _call(service.prepare_stock, symbol)
 
@@ -91,19 +91,40 @@ def market_events(service: PaperPortfolioService = Depends(get_paper_service)):
     return _call(service.market_events)
 
 
+def _owned_service(request: Request, response: Response, accounts: Accounts,
+                   service: PaperPortfolioService, *, write: bool = False) -> PaperPortfolioService:
+    user = require_user(request, accounts)
+    if write:
+        require_csrf(request)
+    response.headers["Cache-Control"] = "no-store"
+    return PaperPortfolioService(service.data_dir, service.store.path, owner_id=user["id"])
+
+
 @router.post("/simulations", status_code=201)
-def create_simulation(request: SimulationRequest,
-                      service: PaperPortfolioService = Depends(get_paper_service)):
-    return _call(service.run_simulation, **request.model_dump())
+def create_simulation(
+    data: SimulationRequest, request: Request, response: Response,
+    accounts: Accounts = Depends(get_accounts),
+    service: PaperPortfolioService = Depends(get_paper_service),
+):
+    owned = _owned_service(request, response, accounts, service, write=True)
+    return _call(owned.run_simulation, **data.model_dump())
 
 
 @router.get("/simulations")
-def simulations(limit: int = Query(50, ge=1, le=200),
-                service: PaperPortfolioService = Depends(get_paper_service)):
-    return {"items": service.history(limit=limit)}
+def simulations(
+    request: Request, response: Response, limit: int = Query(50, ge=1, le=200),
+    accounts: Accounts = Depends(get_accounts),
+    service: PaperPortfolioService = Depends(get_paper_service),
+):
+    owned = _owned_service(request, response, accounts, service)
+    return {"items": owned.history(limit=limit)}
 
 
 @router.get("/simulations/{identifier}")
-def simulation(identifier: str, refresh_quote: bool = True,
-               service: PaperPortfolioService = Depends(get_paper_service)):
-    return _call(service.simulation, identifier, refresh_quote=refresh_quote)
+def simulation(
+    identifier: str, request: Request, response: Response, refresh_quote: bool = True,
+    accounts: Accounts = Depends(get_accounts),
+    service: PaperPortfolioService = Depends(get_paper_service),
+):
+    owned = _owned_service(request, response, accounts, service)
+    return _call(owned.simulation, identifier, refresh_quote=refresh_quote)

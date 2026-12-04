@@ -58,9 +58,10 @@ def mark_position(position: dict, price: float) -> dict:
 class PaperPortfolioService:
     """Coordinate local price data, model reports, quotes and saved simulations."""
 
-    def __init__(self, data_dir: Path, store_path: Path | None = None):
+    def __init__(self, data_dir: Path, store_path: Path | None = None, *, owner_id: int | None = None):
         self.data_dir = Path(data_dir)
         self.store = PaperStore(store_path or default_store_path())
+        self.owner_id = owner_id
 
     def stocks(self) -> dict:
         items = []
@@ -149,10 +150,10 @@ class PaperPortfolioService:
             "comparison": comparison["items"], "market_events": market_sources,
             "disclaimer": "Sanal geçmiş simülasyonudur; yatırım tavsiyesi değildir.",
         }
-        return self.store.save(snapshot)
+        return self.store.save(snapshot, owner_id=self.owner_id)
 
     def history(self, *, limit: int = 50) -> list[dict]:
-        snapshots = self.store.list(limit=limit)
+        snapshots = self.store.list(limit=limit, owner_id=self.owner_id)
         return [{
             "id": item["id"], "created_at": item["created_at"],
             "symbol": item["symbol"], "name": item["name"],
@@ -162,7 +163,7 @@ class PaperPortfolioService:
         } for item in snapshots]
 
     def simulation(self, identifier: str, *, refresh_quote: bool = True) -> dict:
-        saved = self.store.get(identifier)
+        saved = self.store.get(identifier, owner_id=self.owner_id)
         if saved is None:
             raise FileNotFoundError("Kayıtlı simülasyon bulunamadı.")
         if refresh_quote:

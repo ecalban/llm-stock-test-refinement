@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
-import { api, dateLabel, errorText, money, number, percent, post, signalLabels, signalTone, ticker } from './api'
+import { api, ApiError, dateLabel, errorText, money, number, percent, signalLabels, signalTone, ticker } from './api'
+import { paperPost } from './paperSession'
 import { Button, Card, CardHead, Icon, Notice, Pill, Select, StatCard } from './ui'
 
 type Model = { id: string; name: string; available: boolean }
@@ -74,7 +75,7 @@ function EquityCurve({ points }: { points: DailyPoint[] }) {
   </div>
 }
 
-export function PaperPortfolio() {
+export function PaperPortfolio({ onSessionExpired }: { onSessionExpired: () => void }) {
   const [stocks, setStocks] = useState<Stock[]>([])
   const [models, setModels] = useState<Model[]>([])
   const [history, setHistory] = useState<SavedSimulation[]>([])
@@ -94,6 +95,11 @@ export function PaperPortfolio() {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
 
+  const handleError = (failure: unknown) => {
+    if (failure instanceof ApiError && failure.status === 401) onSessionExpired()
+    else setError(errorText(failure))
+  }
+
   const selectedStock = stocks.find(item => item.symbol === symbol)
   const query = search.trim().toLocaleLowerCase('tr-TR')
   const matchingStocks = stocks.filter(stock =>
@@ -103,7 +109,7 @@ export function PaperPortfolio() {
 
   const loadHistory = async () => {
     try { setHistory((await api<{ items: SavedSimulation[] }>('/paper/simulations')).items) }
-    catch (failure) { setError(errorText(failure)) }
+    catch (failure) { handleError(failure) }
   }
 
   useEffect(() => {
@@ -118,7 +124,7 @@ export function PaperPortfolio() {
       setModels(modelList.items)
       setHistory(saved.items)
       setSymbol(current => current || catalog.items[0]?.symbol || '')
-    }).catch(failure => { if (mounted) setError(errorText(failure)) })
+    }).catch(failure => { if (mounted) handleError(failure) })
       .finally(() => { if (mounted) setLoading(false) })
     return () => { mounted = false }
   }, [])
@@ -128,7 +134,7 @@ export function PaperPortfolio() {
     const id = active.id
     const refresh = () => api<Simulation>(`/paper/simulations/${id}`)
       .then(result => setActive(current => current?.id === id ? result : current))
-      .catch(failure => setError(errorText(failure)))
+      .catch(handleError)
     const timer = window.setInterval(refresh, 60_000)
     return () => window.clearInterval(timer)
   }, [active?.id])
@@ -140,8 +146,8 @@ export function PaperPortfolio() {
       let simulationStart = start
       if (!selectedStock.has_local_history) {
         setNotice(`${selectedStock.name} için günlük veriler Yahoo Finance’tan indiriliyor…`)
-        const prepared = await api<{ first_date: string; as_of: string }>(
-          `/paper/stocks/${encodeURIComponent(selectedStock.ticker)}/prepare`, { method: 'POST' },
+        const prepared = await paperPost<{ first_date: string; as_of: string }>(
+          `/paper/stocks/${encodeURIComponent(selectedStock.ticker)}/prepare`,
         )
         setStocks(current => current.map(item => item.symbol === selectedStock.symbol
           ? { ...item, has_local_history: true } : item))
@@ -150,7 +156,7 @@ export function PaperPortfolio() {
           setStart(simulationStart)
         }
       }
-      const result = await post<Simulation>('/paper/simulations', {
+      const result = await paperPost<Simulation>('/paper/simulations', {
         symbol, model, start: simulationStart, end, initial_cash: Number(initialCash),
         with_market_factors: withFactors, train_size: 252, test_size: 21,
         commission_bps: 10, slippage_bps: 5,
@@ -158,14 +164,14 @@ export function PaperPortfolio() {
       setActive(result)
       setNotice('Simülasyon yerel veritabanına kaydedildi.')
       await loadHistory()
-    } catch (failure) { setError(errorText(failure)) }
+    } catch (failure) { handleError(failure) }
     finally { setRunning(false) }
   }
 
   const openSaved = async (id: string) => {
     setError('')
     try { setActive(await api<Simulation>(`/paper/simulations/${id}`)) }
-    catch (failure) { setError(errorText(failure)) }
+    catch (failure) { handleError(failure) }
   }
 
   const action = active?.signal.action
@@ -285,7 +291,7 @@ export function PaperPortfolio() {
     </>}
 
     <Card>
-      <CardHead title="Kaydedilmiş simülasyonlar" sub="Bu yerel demo veritabanında saklanır."/>
+      <CardHead title="Kaydedilmiş simülasyonlar" sub="Bu hesaba ait simülasyonlar."/>
       {history.length ? <div className="table-wrap"><table><thead><tr><th>Hisse</th><th>Model</th><th>Dönem</th><th>Backtest getirisi</th><th>Oluşturulma</th><th/></tr></thead>
         <tbody>{history.map(item => <tr key={item.id}><td>{item.name} · {ticker(item.symbol)}</td><td>{item.model_name}</td>
           <td>{dateLabel(item.start)} – {dateLabel(item.end)}</td><td>{percent(item.backtest.metrics.total_return)}</td>
