@@ -1,25 +1,3 @@
-"""Step 7 of the test layer: let the GA (testgen/ga.py) find test inputs that kill mutants.
-
-Why: the LLM often guesses the wrong expected value, and those tests are deleted by
-keep_valid. Here the GA only chooses INPUTS; the expected value comes from running
-the original code, so it is always right (no oracle problem).
-
-    source --load_mutants--> mutants (in memory, via mutmut 2.5.1's own API)
-    individual --target.decode--> kwargs
-    kwargs --kills--> which mutants behave differently from the original
-    fitness = number of NEW mutants an input kills
-    search_suite: evolve -> keep the best input -> mark its mutants killed -> repeat
-    render_test: every kept input becomes a pytest test with the original's output
-
-testgen/ must not import prediction/: the code under test is read as a file and run
-with exec(), and the Target (which function, which genes) is defined by the caller
-(scripts/run_ga.py).
-
-tests/test_ga_inputs.py describes what each function must do. Fill in the TODOs in
-this order: literal_constants -> outcome -> kills -> make_fitness -> search_suite -> render_test.
-load_mutants, compile_function and plain are given.
-"""
-
 from __future__ import annotations
 
 import ast
@@ -31,10 +9,7 @@ from dataclasses import dataclass, field
 from types import ModuleType
 from typing import Any
 
-from joblib.testing import raises
 from mutmut import Context, list_mutations, mutate
-from sklearn.utils.multiclass import type_of_target
-
 from testgen.ga import Gene, Individual, evolve
 
 Outcome = tuple[str, Any]  # ("ok", plain value) or ("raise", exception class name)
