@@ -8,6 +8,7 @@ import threading
 import numpy as np
 import pandas as pd
 from sklearn.ensemble import HistGradientBoostingClassifier, RandomForestClassifier
+from threadpoolctl import threadpool_limits
 
 from prediction.backtest import run_backtest
 from prediction.data import validate_prices
@@ -26,6 +27,7 @@ FEATURE_SETS = (False, True)
 _RUN_CACHE = OrderedDict()
 _RUN_CACHE_LOCK = threading.Lock()
 _RUN_CACHE_LIMIT = 96
+_HISTOGRAM_LOCK = threading.Lock()
 
 
 def _frame_hash(frame: pd.DataFrame) -> str:
@@ -80,7 +82,12 @@ def _new_classifier(model_id: str):
 def _fit_classifier(model_id: str, train_x: pd.DataFrame, train_y: pd.Series):
     if train_y.nunique() == 1:
         return str(train_y.iloc[0])
-    return _new_classifier(model_id).fit(train_x, train_y)
+    classifier = _new_classifier(model_id)
+    if isinstance(classifier, HistGradientBoostingClassifier):
+        # Training many small folds with all OpenMP threads is slower on a desktop.
+        with _HISTOGRAM_LOCK, threadpool_limits(limits=1, user_api="openmp"):
+            return classifier.fit(train_x, train_y)
+    return classifier.fit(train_x, train_y)
 
 
 def _predict_probabilities(model, test_x: pd.DataFrame) -> pd.DataFrame:
@@ -88,7 +95,11 @@ def _predict_probabilities(model, test_x: pd.DataFrame) -> pd.DataFrame:
     if isinstance(model, str):
         output[model] = 1.0
         return output
-    values = model.predict_proba(test_x)
+    if isinstance(model, HistGradientBoostingClassifier):
+        with _HISTOGRAM_LOCK, threadpool_limits(limits=1, user_api="openmp"):
+            values = model.predict_proba(test_x)
+    else:
+        values = model.predict_proba(test_x)
     if isinstance(values, pd.DataFrame):
         return values.reindex(columns=list(CLASSES), fill_value=0.0)
     output.loc[:, model.classes_] = values
