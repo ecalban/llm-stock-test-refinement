@@ -3,6 +3,7 @@ import { dateLabel, useResource, type Capabilities, type Stock } from './api'
 import { AnalysisScreen, BacktestScreen, PanelScreen } from './MarketScreens'
 import { ComparisonScreen, TestCenter } from './Experiments'
 import { LiveSignals } from './LiveSignals'
+import { PaperPortfolio } from './PaperPortfolio'
 import { Icon, Notice } from './ui'
 
 const menu = [
@@ -10,6 +11,7 @@ const menu = [
   { id: 'analiz', label: 'Hisse Analizi', description: 'Makine öğrenmesi destekli teknik analiz', icon: 'chart' },
   { id: 'live', label: 'Canlı Sinyaller', description: 'Gün içi fiyatlardan geçici ve kesin sinyaller', icon: 'activity' },
   { id: 'backtest', label: 'Backtest Sonuçları', description: 'Strateji performansını geçmiş verilerle ölçün', icon: 'history' },
+  { id: 'paper', label: 'Sanal Portföy', description: 'BIST 30 modellerini geçmiş verilerle karşılaştırın', icon: 'trend' },
   { id: 'test', label: 'LLM Test Merkezi', description: 'Kayıtlı test üretimi ve mutasyon sonuçlarını inceleyin', icon: 'flask' },
   { id: 'modeller', label: 'Model Karşılaştırmaları', description: 'LLM ve geri bildirim yöntemlerini karşılaştırın', icon: 'compare' },
 ] as const
@@ -68,6 +70,7 @@ export default function App() {
         {screen === 'analiz' && <AnalysisScreen stocks={stocks} caps={caps.data} notify={setNotification} onSaved={() => setRefresh(v => v + 1)}/>}
         {screen === 'live' && <LiveSignals/>}
         {screen === 'backtest' && <BacktestScreen stocks={stocks} hasIndex={!!index} caps={caps.data} notify={setNotification}/>}
+        {screen === 'paper' && <PaperPortfolio/>}
         {screen === 'test' && <TestCenter/>}
         {screen === 'modeller' && <ComparisonScreen/>}
       </div>

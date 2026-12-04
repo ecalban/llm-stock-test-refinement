@@ -6,7 +6,7 @@ from fastapi import FastAPI
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.staticfiles import StaticFiles
 
-from app.api import health, live, prediction, replay, research
+from app.api import health, live, paper, prediction, replay, research
 from app.config import get_settings
 
 
@@ -29,6 +29,7 @@ def create_app(static_dir: Path | None = None) -> FastAPI:
     application = FastAPI(title=get_settings().app_name)
     application.include_router(health.router)
     application.include_router(prediction.router)
+    application.include_router(paper.router)
     application.include_router(research.router)
     application.include_router(live.router)
     application.include_router(replay.router)
