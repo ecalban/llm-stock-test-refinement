@@ -3,6 +3,7 @@
 from datetime import date as date_type, datetime
 import logging
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from zoneinfo import ZoneInfo
 
 import httpx
@@ -23,13 +24,15 @@ def _build_replay(session_date, symbols):
     settings = get_settings()
     records = []
     failures = []
-    with httpx.Client() as client:
+    # Replay rows do not store evaluation metrics. Avoid scanning the live
+    # evaluation reports for each minute while rebuilding a historical session.
+    with TemporaryDirectory(prefix="bist-replay-") as empty_runs, httpx.Client() as client:
         for symbol in symbols:
             try:
                 prices = load_prices(Path(settings.market_data_dir) / f"{symbol}.csv", symbol=symbol)
                 bars = fetch_intraday_day(symbol, client, session_date)
                 predictions = replay_session(
-                    prices, session_date, bars, runs_dir=settings.prediction_runs_dir
+                    prices, session_date, bars, runs_dir=Path(empty_runs)
                 )
                 records.extend(predictions)
             except Exception:
