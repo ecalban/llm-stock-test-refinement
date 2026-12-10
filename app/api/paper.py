@@ -10,6 +10,9 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from app.api.paper_auth import get_accounts, require_csrf, require_user
 from app.paper_accounts import Accounts
 from app.config import get_settings
+from app.bist30 import BIST30_NAMES
+from app.developments import recent_developments
+from prediction.data import normalize_symbol
 from app.market_data import MarketDataUnavailable
 from app.market_models import MODEL_CATALOG
 from app.paper_service import PaperPortfolioService
@@ -84,6 +87,17 @@ def stock_signal(
     service: PaperPortfolioService = Depends(get_paper_service),
 ):
     return _call(service.latest_signal, symbol, model, with_market_factors)
+
+
+@router.get("/stocks/{symbol}/developments")
+def stock_developments(symbol: str, days: Literal["7", "14", "30"] = "14"):
+    try:
+        ticker = normalize_symbol(symbol)
+        if ticker[:-3] not in BIST30_NAMES:
+            raise ValueError
+    except ValueError as exc:
+        raise HTTPException(404, "Hisse BIST 30 kataloğunda bulunamadı.") from exc
+    return recent_developments(get_settings().market_data_dir / "developments.csv", ticker, days=int(days))
 
 
 @router.get("/market-events")

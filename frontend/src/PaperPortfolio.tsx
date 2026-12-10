@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { api, ApiError, dateLabel, errorText, money, number, percent, signalLabels, signalTone, ticker } from './api'
+import { StockDevelopments } from './StockDevelopments'
 import { paperPost } from './paperSession'
 import { Button, Card, CardHead, Icon, Notice, Pill, Select, StatCard } from './ui'
 
@@ -219,6 +220,8 @@ export function PaperPortfolio({ onSessionExpired }: { onSessionExpired: () => v
     {loading && <Card><p className="empty-state">BIST 30 kataloğu yükleniyor…</p></Card>}
     {error && <Notice error message={error}/>}
     {notice && !error && <Notice message={notice}/>}
+
+    {selectedStock && <StockDevelopments symbol={selectedStock.symbol}/>}
 
     {active && <>
       <div className="paper-status-row">

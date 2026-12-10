@@ -258,3 +258,17 @@ session cookie. Set `APP_SESSION_SECURE=true` when serving over HTTPS.
 State-changing account and simulation requests send the token from
 `GET /api/auth/csrf` in the `X-CSRF-Token` header. Sign-in attempts are limited
 in a 15-minute window.
+
+### Recent company developments
+
+The paper portfolio reads curated KAP and news records from
+`MARKET_DATA_DIR/developments.csv`. Copy `docs/examples/developments.csv`
+there to try three sourced THYAO examples. Add new rows to keep the file current;
+the application does not fetch or scrape publishers. Include the ticker,
+publication time in ISO format, kind (`KAP` or `Haber`), title, source,
+HTTPS link, verified fact and a conditional scenario.
+
+The default window is 14 calendar days including today. The selector also
+offers 7 and 30 days. Records older than the window or published after the
+current Istanbul time are omitted. The scenarios provide research context
+alongside the signal and are not model inputs.
