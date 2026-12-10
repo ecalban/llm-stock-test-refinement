@@ -192,3 +192,54 @@ XU100. The service then saves walk-forward analysis reports for available stock
 files through `PredictionService`. Network and per-symbol evaluation errors are
 logged and do not stop the API from starting. The daily post-close task refreshes
 the files and reports. No PostgreSQL service or `LLM_API_KEY` is configured.
+
+## Local paper portfolio (Stage 1)
+
+The **Sanal Portföy** screen compares the existing three-class logistic
+regression with Random Forest and scikit-learn's `HistGradientBoostingClassifier`.
+The latter uses the already installed scikit-learn package; no XGBoost or new
+runtime dependency is added. All models use the frozen `prediction` label,
+features and execution assumptions through their public functions. The new
+walk-forward adapter fits only on past labels, purges two rows before each
+evaluation fold, and uses the same folds for every model and feature set.
+
+The BIST 30 catalogue is the Borsa İstanbul constituent CSV snapshot dated
+2026-12-04: [official constituent CSV](https://www.borsaistanbul.com/datum/hisse_endeks_ds.csv)
+and [periodic review notice](https://www.borsaistanbul.com/duyuru/15598/bist-pay-endeksleri-donemsel-degisiklikleri).
+Yahoo Finance daily-chart availability was checked for all 30 `.IS` symbols on
+2026-12-04 using `range=5y`; all 30 returned daily history. Actual history
+length varies by listing date (the shortest checked series contained 970 bars).
+Missing local stock files are downloaded when a simulation is first requested and stored in
+the ignored `data/` directory. BIST 30 constituents change periodically, so the
+committed catalogue must be refreshed from the official source each review.
+
+Market features use daily XU100, USD/TRY (`USDTRY=X`), Brent (`BZ=F`) and gold
+(`GC=F`) history. Each contributes 1-day and 5-day returns plus 5- and 20-day
+return volatility. To avoid time-of-day leakage, the aligned feature values are
+lagged by one BIST session. The screen displays each source's latest date and
+close and daily change. Current stock quotes use Yahoo's 1-minute chart when available, are
+cached for 60 seconds, and may be delayed. On provider failure the page uses the latest successful Yahoo quote or the
+latest local close and labels it as stale. The backtest uses the selected dates.
+The next-session signal uses the most recent continuous series, applying the
+partial session bar in memory. A recent missing session can be filled from
+Yahoo's minute history for inference. The app labels gaps it cannot fill.
+The fitted model is reused within a day as successive quotes arrive.
+
+Next-session dates skip weekends and the official 2026 Borsa İstanbul equity
+holidays. The currently known 2027 date is January 1. The UI labels dates after
+2027-01-01 as unconfirmed until an official calendar is available
+([Borsa İstanbul holidays](https://www.borsaistanbul.com/en/official-holidays)).
+
+The virtual portfolio buys whole shares at the shown quote, charges the
+backtest's default 10 bps commission and 5 bps slippage on entry, and keeps the
+remaining virtual cash. AL/TUT/SAT predictions never place an order. Simulation
+snapshots are stored in SQLite at `APP_DB_PATH` (default `data/app.db`); the
+database and downloaded price history are local demo data and are not committed.
+The current local-demo stage is single-user; account registration and user
+ownership are a later stage.
+
+API routes are under `/api/paper`: `/stocks`, `/stocks/{symbol}/prepare`,
+`/stocks/{symbol}/quote`, `/stocks/{symbol}/signal`,
+`/models`, `/market-events`, and `/simulations`. The `/simulations` collection
+stores the selected backtest, its equity curve, the six-model comparison, the
+latest available signal, and the paper position snapshot.
