@@ -27,9 +27,7 @@ import shutil
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from unittest import result
 
-from sqlalchemy.util import counter
 
 from testgen.feedback import FORMATS, build_feedback_prompt, merge_tests
 from testgen.generator import SYSTEM_PROMPT, extract_code, generate_tests

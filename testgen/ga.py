@@ -28,7 +28,6 @@ from __future__ import annotations
 import random
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
-from operator import index
 
 Individual = list[float]
 

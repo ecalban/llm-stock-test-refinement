@@ -23,8 +23,6 @@ import os
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from pathlib import Path
-from unittest import result
-
 
 @dataclass(frozen=True)
 class MutantInfo:
