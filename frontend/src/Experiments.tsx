@@ -7,7 +7,8 @@ type SummaryRow = {
   gain_mean: string; gain_std: string; rounds_mean: string; tokens_mean: string
 }
 type ExperimentRow = Record<string, string>
-type SavedResults = { summary: SummaryRow[]; experiments: ExperimentRow[] }
+type GARow = Record<string, string>
+type SavedResults = { summary: SummaryRow[]; experiments: ExperimentRow[]; ga: GARow[] }
 
 const formatLabels: Record<string, string> = {
   none: 'Geri bildirim yok', score: 'Yalnızca skor', line: 'Satır ve operatör', full: 'Tam mutant kodu',
@@ -42,6 +43,22 @@ function SavedTables({ data }: { data: SavedResults }) {
         <td>{number(asNumber(row.llm_seconds), 1)} sn</td>
       </tr>)}</tbody></table></div> : <p className="empty-state">Henüz deney satırı yok.</p>}
     </Card>
+    <Card>
+      <CardHead title="Genetik algoritma" sub={`${data.ga.length} satır · results/ga.csv`} />
+      {data.ga.length ? <div className="table-wrap"><table><thead><tr>
+        <th>Tarih</th><th>Hedef modül</th><th>GA skoru</th><th>LLM skoru</th><th>LLM + GA</th>
+        <th>Üretilen test</th><th>Süre</th><th>Durum</th>
+      </tr></thead><tbody>{data.ga.map((row, i) => <tr key={`${row.started_at}-${row.target}-${i}`}
+        className={row.error ? 'ga-error-row' : undefined}>
+        <td>{row.started_at?.replace('T', ' ').replace('+00:00', ' UTC')}</td>
+        <td><code>{row.target}</code></td><td>{percent(asNumber(row.ga_score_inprocess))}</td>
+        <td>{percent(asNumber(row.llm_score))}</td><td>{percent(asNumber(row.llm_ga_score))}</td>
+        <td>{number(asNumber(row.ga_tests), 0)}</td><td>{number(asNumber(row.ga_seconds), 1)} sn</td>
+        <td>{row.error ? <span title={row.error}><Pill tone="red">Hata</Pill></span>
+          : <Pill tone="green">Tamamlandı</Pill>}</td>
+      </tr>)}</tbody></table></div>
+        : <p className="empty-state">GA sonuçları henüz eklenmedi.</p>}
+    </Card>
   </>
 }
 
@@ -49,6 +66,7 @@ export function TestCenter() {
   const [version, setVersion] = useState(0)
   const result = useResource<SavedResults>('/research/results', version)
   return <div className="screen-stack">
+    <style>{`.ga-error-row { background: #7f1d1d22; }`}</style>
     <ResearchBanner />
     <Card><CardHead title="Kayıtlı deneyler" sub="Yusuf’un kaydedilmiş sonuçları · salt okunur"
       action={<Pill tone="cyan">Yalnızca görüntüleme</Pill>} />
