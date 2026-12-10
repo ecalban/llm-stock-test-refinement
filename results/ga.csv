@@ -1,0 +1,9 @@
+started_at,target,seed,generations,population,mutants_total,ga_tests,ga_killed,ga_score_inprocess,evaluations,ga_seconds,merge_file,llm_score,llm_ga_score,error
+2026-12-03T10:00:19+00:00,prediction/signals.py,0,20,12,36,6,30,0.8333,2268,13.8,,,,
+2026-12-03T10:01:36+00:00,prediction/indicators.py,0,20,12,99,10,83,0.8384,3780,73.7,,,,
+2026-12-10T08:43:58+00:00,prediction/indicators.py,0,20,12,99,10,83,0.8384,3780,68.6,tests/generated/indicators/r1_63031fec/line/test_indicators.py,0.2222,0.8586,
+2026-12-10T08:49:39+00:00,prediction/indicators.py,1,20,12,99,10,81,0.8182,3780,80.0,tests/generated/indicators/r2_b469b51e/line/test_indicators.py,0.2222,0.8485,
+2026-12-10T08:55:17+00:00,prediction/indicators.py,2,20,12,99,10,83,0.8384,3780,75.9,tests/generated/indicators/r3_2d3a6686/line/test_indicators.py,0.5354,0.8788,
+2026-12-10T08:57:14+00:00,prediction/signals.py,0,20,12,36,6,30,0.8333,2268,14.3,tests/generated/signals/r1_d43378a5/line/test_signals.py,0.8056,0.8889,
+2026-12-10T08:59:08+00:00,prediction/signals.py,1,20,12,36,6,29,0.8056,2268,16.9,tests/generated/signals/r2_ff66f344/line/test_signals.py,0.7222,0.8611,
+2026-12-10T09:27:40+00:00,prediction/signals.py,2,20,12,36,7,31,0.8611,2520,14.9,tests/generated/signals/r3_c7c8b957/line/test_signals.py,0.8333,0.9167,
