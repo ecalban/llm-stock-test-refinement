@@ -235,11 +235,26 @@ backtest's default 10 bps commission and 5 bps slippage on entry, and keeps the
 remaining virtual cash. AL/TUT/SAT predictions never place an order. Simulation
 snapshots are stored in SQLite at `APP_DB_PATH` (default `data/app.db`); the
 database and downloaded price history are local demo data and are not committed.
-The current local-demo stage is single-user; account registration and user
-ownership are a later stage.
 
 API routes are under `/api/paper`: `/stocks`, `/stocks/{symbol}/prepare`,
 `/stocks/{symbol}/quote`, `/stocks/{symbol}/signal`,
 `/models`, `/market-events`, and `/simulations`. The `/simulations` collection
 stores the selected backtest, its equity curve, the six-model comparison, the
 latest available signal, and the paper position snapshot.
+
+
+### Local accounts (Stage 2)
+
+Start the local API and frontend as documented above, then open **Sanal Portföy**.
+Create an account with an email address and a password of at least eight
+characters. Email delivery is not part of the local demo. Each account can list
+and reopen its own saved simulations. Existing anonymous simulations stay in
+SQLite and are not assigned to an account.
+
+The same `APP_DB_PATH` file stores salted scrypt hashes, hashed session
+identifiers and account-owned simulations. Sessions expire in 12 hours and
+sign-out revokes the server session. Local HTTP uses an HttpOnly, SameSite=Lax
+session cookie. Set `APP_SESSION_SECURE=true` when serving over HTTPS.
+State-changing account and simulation requests send the token from
+`GET /api/auth/csrf` in the `X-CSRF-Token` header. Sign-in attempts are limited
+in a 15-minute window.
