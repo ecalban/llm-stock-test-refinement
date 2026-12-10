@@ -3,6 +3,7 @@
 import asyncio
 from contextlib import asynccontextmanager
 from datetime import datetime, time
+import json
 import logging
 from pathlib import Path
 import threading
@@ -16,7 +17,10 @@ import pandas as pd
 from app.config import get_settings
 from app.startup import bootstrap_data, refresh_evaluation_reports
 from prediction.data import load_prices, normalize_symbol, validate_prices
-from prediction.live import daily_model, fetch_intraday, market_is_open, provisional_signal
+from prediction.live import (
+    daily_model, fetch_intraday, is_trading_day, market_is_open, next_market_open,
+    provisional_signal,
+)
 
 
 @asynccontextmanager
@@ -45,7 +49,90 @@ SYMBOLS = ("THYAO", "ASELS", "TUPRS", "BIMAS", "AKBNK")
 TZ = ZoneInfo("Europe/Istanbul")
 _CACHE = {}
 _CACHE_LOCK = threading.Lock()
+_STATE_LOCK = threading.Lock()
+_LAST_SUCCESSFUL_REFRESH = None
 _logger = logging.getLogger(__name__)
+
+
+def _state_path():
+    return Path(get_settings().market_data_dir) / "live_signal_state.json"
+
+
+def _read_state():
+    try:
+        value = json.loads(_state_path().read_text(encoding="utf-8"))
+        return value if isinstance(value, dict) else {}
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError, TypeError):
+        _logger.exception("Could not read persisted live signal state")
+        return {}
+
+
+def _persist_signal(symbol, result, *, refreshed_at=None):
+    path = _state_path()
+    try:
+        with _STATE_LOCK:
+            state = _read_state()
+            signals = state.setdefault("signals", {})
+            signals[symbol] = result
+            if refreshed_at is not None:
+                state["last_successful_refresh"] = refreshed_at
+            path.parent.mkdir(parents=True, exist_ok=True)
+            temporary = path.with_suffix(".tmp")
+            temporary.write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
+            temporary.replace(path)
+    except (OSError, TypeError, ValueError):
+        _logger.exception("Could not persist live signal for %s", symbol)
+
+
+def _persisted_signal(symbol):
+    with _STATE_LOCK:
+        value = _read_state().get("signals", {}).get(symbol)
+    return dict(value) if isinstance(value, dict) else None
+
+
+def _daily_close_signal(symbol):
+    """Build a final fallback from the latest local daily close without network access."""
+    settings = get_settings()
+    prices = load_prices(Path(settings.market_data_dir) / f"{symbol}.csv", symbol=symbol)
+    last = prices.iloc[-1]
+    close_day = prices.index[-1].date()
+    stamp = datetime.combine(close_day, time(18, 10), TZ)
+    bar = {
+        "symbol": normalize_symbol(symbol),
+        "date": close_day.isoformat(),
+        **{name: float(last[name]) for name in ("open", "high", "low", "close", "volume")},
+        "adj_close": float(last.adj_close),
+        "as_of": stamp.isoformat(),
+        "market_open": False,
+    }
+    result = provisional_signal(
+        prices, bar, daily_model(prices), runs_dir=settings.prediction_runs_dir
+    )
+    result.update({
+        "stale": True,
+        "message": "Güncel veri alınamadı; son günlük kapanış sinyali gösteriliyor.",
+    })
+    return result
+
+
+def _neutral_fallback(symbol):
+    return {
+        "symbol": normalize_symbol(symbol),
+        "as_of": None,
+        "last_price": None,
+        "change_pct": None,
+        "action": "hold",
+        "prob_buy": None,
+        "prob_hold": None,
+        "prob_sell": None,
+        "provisional": False,
+        "model_accuracy": None,
+        "majority_accuracy": None,
+        "stale": True,
+        "message": "Fiyat verisi henüz alınamadı; nötr TUT yedeği gösteriliyor.",
+    }
 
 
 def _compute_signal(symbol):
@@ -68,6 +155,7 @@ def _compute_signal(symbol):
 
 
 def _cached_signal(symbol, *, force=False):
+    global _LAST_SUCCESSFUL_REFRESH
     now = monotonic_time.monotonic()
     with _CACHE_LOCK:
         cached = _CACHE.get(symbol)
@@ -76,8 +164,27 @@ def _cached_signal(symbol, *, force=False):
             return dict(cached[1])
     try:
         result = _compute_signal(symbol)
-    except Exception as exc:
-        result = {"symbol": normalize_symbol(symbol), "error": str(exc)}
+        refreshed_at = datetime.now(TZ).isoformat()
+        result.update({"stale": False, "message": None})
+        _LAST_SUCCESSFUL_REFRESH = refreshed_at
+        _persist_signal(symbol, result, refreshed_at=refreshed_at)
+    except Exception:
+        _logger.exception("Live signal calculation failed for %s", symbol)
+        result = None
+        previous = cached[1] if cached and cached[1].get("last_price") is not None else _persisted_signal(symbol)
+        if previous and previous.get("last_price") is not None and previous.get("action"):
+            result = dict(previous)
+            result.update({
+                "stale": True,
+                "message": "Güncel veri alınamadı; son başarılı sinyal gösteriliyor.",
+            })
+        if result is None:
+            try:
+                result = _daily_close_signal(symbol)
+                _persist_signal(symbol, result)
+            except Exception:
+                _logger.exception("Daily-close fallback failed for %s", symbol)
+                result = _neutral_fallback(symbol)
     with _CACHE_LOCK:
         _CACHE[symbol] = (monotonic_time.monotonic(), result)
     return dict(result)
@@ -129,7 +236,7 @@ async def _scheduler():
     while True:
         tick = asyncio.get_running_loop().time()
         now = datetime.now(TZ)
-        if now.weekday() < 5:
+        if is_trading_day(now.date()):
             current = now.time().replace(tzinfo=None)
             if time(10) <= current <= time(18, 10):
                 await asyncio.to_thread(refresh_signal_cache)
@@ -142,6 +249,29 @@ async def _scheduler():
 @router.get("/signals")
 def signals():
     return [_cached_signal(symbol) for symbol in SYMBOLS]
+
+
+def _last_final_close():
+    settings = get_settings()
+    dates = []
+    for symbol in SYMBOLS:
+        try:
+            prices = load_prices(Path(settings.market_data_dir) / f"{symbol}.csv", symbol=symbol)
+            dates.append(prices.index[-1].date())
+        except Exception:
+            _logger.exception("Could not read last final close for %s", symbol)
+    return min(dates).isoformat() if len(dates) == len(SYMBOLS) else None
+
+
+@router.get("/status")
+def status():
+    state = _read_state()
+    return {
+        "market_open": market_is_open(),
+        "next_session_open": next_market_open().isoformat(),
+        "last_final_close": _last_final_close(),
+        "last_successful_refresh": _LAST_SUCCESSFUL_REFRESH or state.get("last_successful_refresh"),
+    }
 
 
 @router.get("/signals/{symbol}")
