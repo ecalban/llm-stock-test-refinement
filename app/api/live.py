@@ -15,6 +15,7 @@ from fastapi import APIRouter, HTTPException
 import pandas as pd
 
 from app.config import get_settings
+from app.live_log import append_signals
 from app.startup import bootstrap_data, refresh_evaluation_reports
 from prediction.data import load_prices, normalize_symbol, validate_prices
 from prediction.live import (
@@ -168,6 +169,10 @@ def _cached_signal(symbol, *, force=False):
         result.update({"stale": False, "message": None})
         _LAST_SUCCESSFUL_REFRESH = refreshed_at
         _persist_signal(symbol, result, refreshed_at=refreshed_at)
+        try:
+            append_signals(get_settings().market_data_dir, [result])
+        except Exception:
+            _logger.exception("Could not write live signal log for %s", symbol)
     except Exception:
         _logger.exception("Live signal calculation failed for %s", symbol)
         result = None
