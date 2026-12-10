@@ -84,6 +84,21 @@ def curves(df: pd.DataFrame, max_round: int) -> pd.DataFrame:
 ORDER = ["none", "score", "line", "full"]
 
 
+def summary_path(out_dir: Path, target: str | None) -> Path:
+    """Where the summary table goes.
+
+    Without --target the table covers every target: out_dir/summary.csv (the file the
+    site's Test Center reads). With --target it covers one module only, so it must not
+    overwrite that shared file: prediction/indicators.py -> out_dir/summary_indicators.csv.
+    """
+    if not target:
+        return out_dir / "summary.csv"
+    else:
+        return out_dir / f"summary_{Path(target).stem}.csv"
+
+
+
+
 def main(argv: list[str] | None = None) -> None:
     """Given."""
     parser = argparse.ArgumentParser(description="Turn results/experiments.csv into tables and charts.")
@@ -100,7 +115,7 @@ def main(argv: list[str] | None = None) -> None:
 
     table = summary(per_run(df))
     args.out_dir.mkdir(parents=True, exist_ok=True)
-    table.to_csv(args.out_dir / "summary.csv", index=False)
+    table.to_csv(summary_path(args.out_dir, args.target), index=False)
     print(table.to_string(index=False))
 
     import matplotlib

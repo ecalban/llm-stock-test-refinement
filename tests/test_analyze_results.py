@@ -3,7 +3,9 @@
 import pandas as pd
 import pytest
 
-from scripts.analyze_results import clean, curves, per_run, summary
+from pathlib import Path
+
+from scripts.analyze_results import clean, curves, main, per_run, summary, summary_path
 
 T = "prediction/signals.py"
 
@@ -110,3 +112,44 @@ def test_curves_forward_fills_runs_that_stopped_early(df):
     assert lines["line"].tolist() == pytest.approx([0.55, 0.75, 0.8])
     assert lines["none"].tolist() == pytest.approx([0.55, 0.55, 0.55])
     assert lines["full"].tolist() == pytest.approx([0.5, 0.6, 0.6])
+
+
+# --- summary_path / main ------------------------------------------------------------------
+# Bug of 23 Nov: "--target prediction/indicators.py" wrote an indicators-only table over
+# results/summary.csv and the signals rows were lost.
+
+
+def test_summary_path_without_target_is_the_shared_file():
+    assert summary_path(Path("results"), None) == Path("results") / "summary.csv"
+
+
+def test_summary_path_with_target_uses_the_module_name():
+    got = summary_path(Path("results"), "prediction/indicators.py")
+    assert got == Path("results") / "summary_indicators.csv"
+
+
+def test_main_with_target_leaves_the_shared_summary_alone(df, tmp_path):
+    csv = tmp_path / "experiments.csv"
+    other = df.assign(target="prediction/indicators.py",
+                      run_id=df["run_id"].str.replace("aaaa", "dddd").str.replace("bbbb", "eeee"))
+    pd.concat([df, other]).assign(error=lambda d: d["error"].fillna("")).to_csv(csv, index=False)
+    shared = tmp_path / "summary.csv"
+    shared.write_text("keep me\n", encoding="utf-8")
+
+    main(["--csv", str(csv), "--target", "prediction/indicators.py", "--out-dir", str(tmp_path)])
+
+    assert shared.read_text(encoding="utf-8") == "keep me\n"
+    written = pd.read_csv(tmp_path / "summary_indicators.csv")
+    assert set(written["target"]) == {"prediction/indicators.py"}
+
+
+def test_main_without_target_summarises_every_target(df, tmp_path):
+    csv = tmp_path / "experiments.csv"
+    other = df.assign(target="prediction/indicators.py",
+                      run_id=df["run_id"].str.replace("aaaa", "dddd").str.replace("bbbb", "eeee"))
+    pd.concat([df, other]).to_csv(csv, index=False)
+
+    main(["--csv", str(csv), "--out-dir", str(tmp_path)])
+
+    written = pd.read_csv(tmp_path / "summary.csv")
+    assert set(written["target"]) == {"prediction/indicators.py", "prediction/signals.py"}

@@ -1,4 +1,8 @@
 target,fmt,n,start_mean,final_mean,gain_mean,gain_std,rounds_mean,tokens_mean
+prediction/indicators.py,none,3,0.135,0.135,0.0,0.0,0.0,1842.333
+prediction/indicators.py,score,3,0.135,0.384,0.249,0.137,2.667,6547.333
+prediction/indicators.py,line,3,0.135,0.327,0.192,0.189,2.667,7878.333
+prediction/indicators.py,full,3,0.135,0.33,0.195,0.137,3.0,10211.333
 prediction/signals.py,none,6,0.611,0.611,0.0,0.0,0.0,1192.5
 prediction/signals.py,score,6,0.611,0.759,0.148,0.148,2.167,3910.5
 prediction/signals.py,line,6,0.611,0.787,0.176,0.164,2.667,5135.167
