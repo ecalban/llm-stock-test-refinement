@@ -323,3 +323,9 @@ body.modal-open { overflow: hidden; }
 .paper-auth-actions, .paper-account-bar { display: flex; align-items: center; gap: .75rem; flex-wrap: wrap; }
 .paper-account-bar { justify-content: space-between; }
 .paper-account-bar span { overflow-wrap: anywhere; min-width: 0; }
+
+.development-list { display: grid; gap: 1rem; padding: 0; margin: 1rem 0 0; list-style: none; }
+.development-list li { border-top: 1px solid var(--line, #334155); padding-top: 1rem; }
+.development-list h3 { margin: .45rem 0; }
+.development-list p { margin: .35rem 0; }
+.development-list a { display: inline-block; margin-top: .5rem; text-decoration: underline; }
